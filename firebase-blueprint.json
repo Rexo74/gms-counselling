@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile storing PII and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "counselor", "admin"] },
+        "campus": { "type": "string", "enum": ["Jakarta"] },
+        "gradeOrTitle": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "specialty": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "reminderLeadMinutes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "campus", "reminderLeadMinutes", "createdAt", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Public-to-school directory profile for counselors/teachers without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["student", "counselor", "admin"] },
+        "campus": { "type": "string", "enum": ["Jakarta"] },
+        "gradeOrTitle": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "specialty": { "type": "string", "minLength": 0, "maxLength": 100 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "room": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "photoURL": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "isTeamDesk": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "campus", "updatedAt"]
+    },
+    "AvailabilitySlot": {
+      "title": "AvailabilitySlot",
+      "description": "Recurring weekly Mon-Fri open time window for a Global Mandiri Jakarta counselor/teacher.",
+      "type": "object",
+      "properties": {
+        "counselorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dayOfWeek": { "type": "number" },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "campus": { "type": "string", "enum": ["Jakarta"] },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["counselorId", "dayOfWeek", "startTime", "endTime", "campus", "active", "updatedAt"]
+    },
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "Anonymized atomic lock preventing double booking without exposing student identity.",
+      "type": "object",
+      "properties": {
+        "counselorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["counselorId", "date", "startTime", "endTime", "sessionId", "bookedByUid", "createdAt"]
+    },
+    "CounselingSession": {
+      "title": "CounselingSession",
+      "description": "A booked counseling request or confirmed appointment at Global Mandiri Jakarta.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "studentGrade": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "counselorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "counselorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "campus": { "type": "string", "enum": ["Jakarta"] },
+        "room": { "type": "string", "minLength": 0, "maxLength": 80 },
+        "focusArea": { "type": "string", "enum": ["Academic", "Career & University", "Personal Wellbeing", "Peer & Family", "Special Needs Support"] },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "startTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "endTime": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$", "maxLength": 5 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "rescheduled", "completed", "cancelled"] },
+        "isUrgent": { "type": "boolean" },
+        "urgentReason": { "type": "string", "minLength": 0, "maxLength": 400 },
+        "studentNote": { "type": "string", "minLength": 0, "maxLength": 800 },
+        "counselorResponse": { "type": "string", "minLength": 0, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "counselorId", "counselorName", "campus", "focusArea", "date", "startTime", "endTime", "status", "isUrgent", "createdAt", "updatedAt"]
+    },
+    "SessionNote": {
+      "title": "SessionNote",
+      "description": "Strictly staff-only confidential counseling note invisible to students.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "authorRole": { "type": "string", "enum": ["counselor", "admin"] },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "followUpPlan": { "type": "string", "minLength": 0, "maxLength": 1000 },
+        "nextCheckInDate": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "studentId", "authorId", "authorName", "authorRole", "summary", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Private 1-on-1 messaging thread between a student and counselor/teacher.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "counselorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "counselorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sessionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "isTeamDesk": { "type": "boolean" },
+        "lastMessage": { "type": "string", "minLength": 0, "maxLength": 300 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadByStudent": { "type": "number" },
+        "unreadByCounselor": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "studentName", "counselorId", "counselorName", "subject", "isTeamDesk", "unreadByStudent", "unreadByCounselor", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single private chat message inside a conversation thread.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "senderRole": { "type": "string", "enum": ["student", "counselor", "admin"] },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "senderRole", "body", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Automated in-app reminder or triage alert notification.",
+      "type": "object",
+      "properties": {
+        "recipientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetScope": { "type": "string", "enum": ["user", "counselors"] },
+        "type": { "type": "string", "enum": ["reminder", "urgent_request", "booking_created", "status_update", "message"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "relatedSessionId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "relatedConversationId": { "type": "string", "minLength": 0, "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "scheduledFor": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientId", "targetScope", "type", "title", "body", "isRead", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and reminder preferences; admins may manage roles."
+    },
+    "/directory/{uid}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Non-PII school directory for Global Mandiri Jakarta counselors/teachers."
+    },
+    "/availability/{slotId}": {
+      "schema": { "$ref": "#/entities/AvailabilitySlot" },
+      "description": "Weekly recurring open time slots published by counselors/teachers."
+    },
+    "/bookedSlots/{slotKey}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Atomic slot reservations preventing double booking without leaking student details."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CounselingSession" },
+      "description": "Counseling session requests, triage flags, and confirmed bookings."
+    },
+    "/sessionNotes/{noteId}": {
+      "schema": { "$ref": "#/entities/SessionNote" },
+      "description": "Staff-only confidential counseling notes completely inaccessible to students."
+    },
+    "/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Private 1-on-1 chat thread metadata between students and counselors/teachers."
+    },
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages inside a private student-counselor conversation."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Automated in-app session reminders, booking updates, chat alerts, and urgent triage notifications."
+    }
+  }
+}

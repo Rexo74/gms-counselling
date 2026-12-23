@@ -1,0 +1,6 @@
+{
+  "name": "gms-counseling-work",
+  "description": "Global Mandiri School counseling booking portal with private counselor chat, weekly availability calendars, urgent triage, staff-only session notes, and automated in-app reminders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

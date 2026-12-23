@@ -1,0 +1,402 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Global Hardened Primitives ----
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'rizkyraidensaputra@gmail.com';
+    }
+    function getUserRole() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : '';
+    }
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && getUserRole() == 'admin');
+    }
+    function isCounselor() {
+      // Teachers are the counselors at Global Mandiri Jakarta; admins also hold full counselor privileges.
+      return isAdmin() || (isSignedIn() && getUserRole() in ['counselor', 'teacher']);
+    }
+    function isValidCampus(c) {
+      return c == 'Jakarta';
+    }
+    function isValidTime(t) {
+      return t is string && t.size() == 5 && t.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    function isConvParticipant(conversationId) {
+      let conv = get(/databases/$(database)/documents/conversations/$(conversationId)).data;
+      return conv.studentId == request.auth.uid
+        || conv.counselorId == request.auth.uid
+        || (conv.isTeamDesk == true && isCounselor())
+        || isAdmin();
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'campus', 'reminderLeadMinutes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'campus', 'gradeOrTitle', 'specialty', 'bio', 'photoURL', 'reminderLeadMinutes', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['student', 'counselor', 'admin']
+        && isValidCampus(data.campus)
+        && isOptStr(data, 'gradeOrTitle', 80)
+        && isOptStr(data, 'specialty', 100)
+        && isOptStr(data, 'bio', 400)
+        && isOptStr(data, 'photoURL', 500)
+        && data.reminderLeadMinutes is number && data.reminderLeadMinutes in [15, 60, 1440]
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectory(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'campus', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'role', 'campus', 'gradeOrTitle', 'specialty', 'bio', 'room', 'photoURL', 'isTeamDesk', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['student', 'counselor', 'admin']
+        && isValidCampus(data.campus)
+        && isOptStr(data, 'gradeOrTitle', 80)
+        && isOptStr(data, 'specialty', 100)
+        && isOptStr(data, 'bio', 400)
+        && isOptStr(data, 'room', 80)
+        && isOptStr(data, 'photoURL', 500)
+        && (!('isTeamDesk' in data) || data.isTeamDesk is bool)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAvailability(data) {
+      return data.keys().hasAll(['counselorId', 'dayOfWeek', 'startTime', 'endTime', 'campus', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['counselorId', 'dayOfWeek', 'startTime', 'endTime', 'campus', 'active', 'updatedAt'])
+        && isValidId(data.counselorId)
+        && data.dayOfWeek is number && data.dayOfWeek >= 1 && data.dayOfWeek <= 5
+        && isValidTime(data.startTime)
+        && isValidTime(data.endTime)
+        && isValidCampus(data.campus)
+        && data.active is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookedSlot(data) {
+      return data.keys().hasAll(['counselorId', 'date', 'startTime', 'endTime', 'sessionId', 'bookedByUid', 'createdAt'])
+        && data.keys().hasOnly(['counselorId', 'date', 'startTime', 'endTime', 'sessionId', 'bookedByUid', 'createdAt'])
+        && isValidId(data.counselorId)
+        && isValidDateStr(data.date)
+        && isValidTime(data.startTime)
+        && isValidTime(data.endTime)
+        && isValidId(data.sessionId)
+        && isValidId(data.bookedByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'counselorId', 'counselorName', 'campus', 'focusArea', 'date', 'startTime', 'endTime', 'status', 'isUrgent', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'studentGrade', 'counselorId', 'counselorName', 'campus', 'room', 'focusArea', 'date', 'startTime', 'endTime', 'status', 'isUrgent', 'urgentReason', 'studentNote', 'counselorResponse', 'createdAt', 'updatedAt'])
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && isOptStr(data, 'studentGrade', 80)
+        && isValidId(data.counselorId)
+        && data.counselorName is string && data.counselorName.size() >= 1 && data.counselorName.size() <= 100
+        && isValidCampus(data.campus)
+        && isOptStr(data, 'room', 80)
+        && data.focusArea in ['Academic', 'Career & University', 'Personal Wellbeing', 'Peer & Family', 'Special Needs Support']
+        && isValidDateStr(data.date)
+        && isValidTime(data.startTime)
+        && isValidTime(data.endTime)
+        && data.status in ['pending', 'confirmed', 'rescheduled', 'completed', 'cancelled']
+        && data.isUrgent is bool
+        && isOptStr(data, 'urgentReason', 400)
+        && isOptStr(data, 'studentNote', 800)
+        && isOptStr(data, 'counselorResponse', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSessionNote(data) {
+      return data.keys().hasAll(['sessionId', 'studentId', 'authorId', 'authorName', 'authorRole', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['sessionId', 'studentId', 'authorId', 'authorName', 'authorRole', 'summary', 'followUpPlan', 'nextCheckInDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.sessionId)
+        && isValidId(data.studentId)
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100
+        && data.authorRole in ['counselor', 'admin']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2000
+        && isOptStr(data, 'followUpPlan', 1000)
+        && (!('nextCheckInDate' in data) || data.nextCheckInDate == '' || isValidDateStr(data.nextCheckInDate))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasAll(['studentId', 'studentName', 'counselorId', 'counselorName', 'subject', 'isTeamDesk', 'unreadByStudent', 'unreadByCounselor', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['studentId', 'studentName', 'counselorId', 'counselorName', 'sessionId', 'subject', 'isTeamDesk', 'lastMessage', 'lastMessageAt', 'unreadByStudent', 'unreadByCounselor', 'createdAt', 'updatedAt'])
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100
+        && isValidId(data.counselorId)
+        && data.counselorName is string && data.counselorName.size() >= 1 && data.counselorName.size() <= 100
+        && isOptStr(data, 'sessionId', 128)
+        && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 140
+        && data.isTeamDesk is bool
+        && isOptStr(data, 'lastMessage', 300)
+        && (!('lastMessageAt' in data) || data.lastMessageAt is timestamp)
+        && data.unreadByStudent is number && data.unreadByStudent >= 0 && data.unreadByStudent <= 999
+        && data.unreadByCounselor is number && data.unreadByCounselor >= 0 && data.unreadByCounselor <= 999
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'senderRole', 'body', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'senderRole', 'body', 'createdAt'])
+        && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && data.senderRole in ['student', 'counselor', 'admin']
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientId', 'targetScope', 'type', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['recipientId', 'targetScope', 'type', 'title', 'body', 'relatedSessionId', 'relatedConversationId', 'isRead', 'scheduledFor', 'createdAt'])
+        && isValidId(data.recipientId)
+        && data.targetScope in ['user', 'counselors']
+        && data.type in ['reminder', 'urgent_request', 'booking_created', 'status_update', 'message']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 400
+        && isOptStr(data, 'relatedSessionId', 128)
+        && isOptStr(data, 'relatedConversationId', 128)
+        && data.isRead is bool
+        && isOptStr(data, 'scheduledFor', 40)
+        && data.createdAt is timestamp;
+    }
+
+    // ---- 1. Private User Profile (PII isolated to owner & verified admin) ----
+    match /users/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (uid == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(uid) && uid == request.auth.uid
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (incoming().role in ['student', 'counselor'] || (incoming().role == 'admin' && isBootstrappedAdmin()))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(uid)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Owner editing own profile (non-admins cannot elevate to admin)
+          (uid == request.auth.uid
+            && (incoming().role != 'admin' || isAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'role', 'campus', 'gradeOrTitle', 'specialty', 'bio', 'photoURL', 'reminderLeadMinutes', 'updatedAt'
+            ]))
+          // Admin managing another user's role or title
+          || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'role', 'gradeOrTitle', 'specialty', 'campus', 'updatedAt'
+          ]))
+        );
+      allow delete: if false;
+    }
+
+    // ---- 2. Non-PII School Directory ----
+    match /directory/{uid} {
+      allow get: if isSignedIn() && isValidId(uid);
+      allow list: if isSignedIn() && (resource.data.role in ['counselor', 'admin'] || isCounselor());
+      allow create: if isVerified() && isValidId(uid)
+        && isValidDirectory(incoming())
+        && incoming().updatedAt == request.time
+        && (
+          (uid == request.auth.uid && incoming().uid == request.auth.uid && (incoming().role != 'admin' || isAdmin()))
+          || (isCounselor() && uid in ['counselor_nadia', 'counselor_bagas', 'counselor_clara'] && incoming().uid == uid)
+          || isAdmin()
+        );
+      allow update: if isVerified() && isValidId(uid)
+        && isValidDirectory(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'campus', 'gradeOrTitle', 'specialty', 'bio', 'room', 'photoURL', 'isTeamDesk', 'updatedAt'
+        ])
+        && (
+          (uid == request.auth.uid && (incoming().role != 'admin' || isAdmin()))
+          || (isCounselor() && existing().isTeamDesk == true)
+          || isAdmin()
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ---- 3. Weekly Counselor / Teacher Availability ----
+    match /availability/{slotId} {
+      allow get: if isSignedIn() && isValidId(slotId);
+      allow list: if isSignedIn() && (resource.data.active == true || isCounselor());
+      allow create: if isVerified() && isValidId(slotId)
+        && isValidAvailability(incoming())
+        && incoming().updatedAt == request.time
+        && isCounselor();
+      allow update: if isVerified() && isValidId(slotId)
+        && isValidAvailability(incoming())
+        && incoming().counselorId == existing().counselorId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'campus', 'startTime', 'endTime', 'dayOfWeek', 'updatedAt'])
+        && isCounselor();
+      allow delete: if isVerified() && isValidId(slotId) && isCounselor();
+    }
+
+    // ---- 4. Anonymized Atomic Double-Booking Holds ----
+    match /bookedSlots/{slotKey} {
+      allow get: if isSignedIn() && isValidId(slotKey);
+      allow list: if isSignedIn() && resource.data.date >= '2020-01-01';
+      allow create: if isVerified() && isValidId(slotKey)
+        && isValidBookedSlot(incoming())
+        && (incoming().bookedByUid == request.auth.uid || isCounselor())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(slotKey)
+        && (existing().bookedByUid == request.auth.uid || isCounselor());
+    }
+
+    // ---- 5. Counseling Sessions ----
+    match /sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId)
+        && (resource.data.studentId == request.auth.uid || resource.data.counselorId == request.auth.uid || isCounselor());
+      allow list: if isSignedIn()
+        && (resource.data.studentId == request.auth.uid || isCounselor());
+      allow create: if isVerified() && isValidId(sessionId)
+        && isValidSession(incoming())
+        && incoming().studentId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(sessionId)
+        && isValidSession(incoming())
+        && (isAdmin() || (existing().status != 'completed' && existing().status != 'cancelled'))
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Student action: cancel own or update pending note/urgency
+          (existing().studentId == request.auth.uid && (
+            (incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            || (existing().status == 'pending' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['studentNote', 'isUrgent', 'urgentReason', 'updatedAt']))
+          ))
+          // Counselor / Teacher / Admin action: triage, confirm, reschedule, complete, decline
+          || (isCounselor() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'date', 'startTime', 'endTime', 'room', 'counselorId', 'counselorName', 'counselorResponse', 'isUrgent', 'updatedAt'
+          ]))
+        );
+      allow delete: if isAdmin();
+    }
+
+    // ---- 6. Confidential Staff-Only Session Notes (Students strictly denied) ----
+    match /sessionNotes/{noteId} {
+      allow get: if isSignedIn() && isValidId(noteId) && isCounselor();
+      allow list: if isSignedIn() && isCounselor();
+      allow create: if isVerified() && isValidId(noteId)
+        && isValidSessionNote(incoming())
+        && isCounselor()
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/sessions/$(incoming().sessionId));
+      allow update: if isVerified() && isValidId(noteId)
+        && isValidSessionNote(incoming())
+        && (isAdmin() || (isCounselor() && existing().authorId == request.auth.uid))
+        && incoming().sessionId == existing().sessionId
+        && incoming().studentId == existing().studentId
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'followUpPlan', 'nextCheckInDate', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(noteId) && (isAdmin() || (isCounselor() && existing().authorId == request.auth.uid));
+    }
+
+    // ---- 7. Private 1-on-1 Conversations & Messages ----
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && isValidId(conversationId)
+        && (resource.data.studentId == request.auth.uid || resource.data.counselorId == request.auth.uid || (resource.data.isTeamDesk == true && isCounselor()) || isAdmin());
+      allow list: if isSignedIn()
+        && (resource.data.studentId == request.auth.uid || resource.data.counselorId == request.auth.uid || (resource.data.isTeamDesk == true && isCounselor()) || isAdmin());
+      allow create: if isVerified() && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && (incoming().studentId == request.auth.uid || isCounselor())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(conversationId)
+        && isValidConversation(incoming())
+        && (existing().studentId == request.auth.uid || existing().counselorId == request.auth.uid || (existing().isTeamDesk == true && isCounselor()) || isAdmin())
+        && incoming().studentId == existing().studentId
+        && incoming().counselorId == existing().counselorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastMessageAt', 'unreadByStudent', 'unreadByCounselor', 'updatedAt']);
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(conversationId) && isValidId(messageId) && isConvParticipant(conversationId);
+        allow list: if isSignedIn() && isConvParticipant(conversationId);
+        allow create: if isVerified() && isValidId(conversationId) && isValidId(messageId)
+          && isValidMessage(incoming())
+          && isConvParticipant(conversationId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isAdmin();
+      }
+    }
+
+    // ---- 8. Automated In-App Reminders & Notifications ----
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId)
+        && (resource.data.recipientId == request.auth.uid || (resource.data.targetScope == 'counselors' && isCounselor()));
+      allow list: if isSignedIn()
+        && (resource.data.recipientId == request.auth.uid || (resource.data.targetScope == 'counselors' && isCounselor()));
+      allow create: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && incoming().isRead == false
+        && incoming().createdAt == request.time
+        && (
+          incoming().recipientId == request.auth.uid
+          || incoming().targetScope == 'counselors'
+          || (isCounselor() && incoming().targetScope == 'user')
+        );
+      allow update: if isVerified() && isValidId(notificationId)
+        && isValidNotification(incoming())
+        && (existing().recipientId == request.auth.uid || (existing().targetScope == 'counselors' && isCounselor()))
+        && incoming().recipientId == existing().recipientId
+        && incoming().targetScope == existing().targetScope
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isVerified() && isValidId(notificationId) && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+  }
+}
